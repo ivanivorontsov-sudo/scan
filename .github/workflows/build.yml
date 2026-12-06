@@ -79,6 +79,7 @@ jobs:
             }
           }
 
+          $env:TESSDATA_PREFIX = (Join-Path $PWD "vendor\tesseract")
           & "vendor\tesseract\tesseract.exe" --list-langs
           if ($LASTEXITCODE -ne 0) { throw "Bundled Tesseract validation failed." }
           if (-not (Test-Path "vendor\tesseract\tessdata\rus.traineddata")) { throw "rus.traineddata missing" }
@@ -110,8 +111,6 @@ jobs:
             throw "PyInstaller did not create Scan Studio.exe"
           }
 
-          Copy-Item -Path "vendor\paddlex_cache" -Destination "dist\Scan Studio\paddlex_cache" -Recurse -Force
-          Copy-Item -Path "vendor\tesseract" -Destination "dist\Scan Studio\tesseract" -Recurse -Force
 
       - name: Build the EXE installer with Inno Setup
         shell: pwsh
