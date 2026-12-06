@@ -1,51 +1,147 @@
-name: Build Scan Studio
+name: Build Scan Studio Windows Installer
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  tests:
+    name: Tests and syntax
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install dependencies
+          cache: pip
+      - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: Syntax check
+      - name: Compile Python files
         run: python -m compileall -q scan_app main.py
-      - name: Tests
-        run: pytest -q
+      - name: Run tests
+        run: python -m pytest -q
 
-  package:
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  windows-installer:
+    name: Build self-contained Windows installer
+    needs: tests
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install build dependencies
+          cache: pip
+
+      - name: Install Tesseract and Inno Setup
+        shell: pwsh
         run: |
+          choco install tesseract --yes --no-progress
+          choco install innosetup --yes --no-progress
+
+      - name: Bundle Tesseract runtime and Russian/English language data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+          $candidates = @(
+            "$env:ProgramFiles\Tesseract-OCR",
+            "$programFilesX86\Tesseract-OCR"
+          )
+          $source = $candidates | Where-Object { Test-Path (Join-Path $_ "tesseract.exe") } | Select-Object -First 1
+          if (-not $source) {
+            $cmd = Get-Command tesseract.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $source = Split-Path $cmd.Source -Parent }
+          }
+          if (-not $source -or -not (Test-Path (Join-Path $source "tesseract.exe"))) {
+            throw "Tesseract executable was not found after Chocolatey installation."
+          }
+
+          New-Item -ItemType Directory -Force -Path "vendor\tesseract" | Out-Null
+          Copy-Item -Path (Join-Path $source "*") -Destination "vendor\tesseract" -Recurse -Force
+          New-Item -ItemType Directory -Force -Path "vendor\tesseract\tessdata" | Out-Null
+
+          foreach ($language in @("eng", "rus")) {
+            $url = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$language.traineddata"
+            $destination = "vendor\tesseract\tessdata\$language.traineddata"
+            Invoke-WebRequest -Uri $url -OutFile $destination
+            if ((Get-Item $destination).Length -lt 100000) {
+              throw "The downloaded $language model looks incomplete."
+            }
+          }
+
+          & "vendor\tesseract\tesseract.exe" --list-langs
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Tesseract validation failed." }
+          if (-not (Test-Path "vendor\tesseract\tessdata\rus.traineddata")) { throw "rus.traineddata missing" }
+          if (-not (Test-Path "vendor\tesseract\tessdata\eng.traineddata")) { throw "eng.traineddata missing" }
+
+      - name: Install full application dependencies including PaddleOCR
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
           python -m pip install --upgrade pip
-          python -m pip install .
-          python -m pip install pyinstaller
-      - name: Build application
-        run: pyinstaller --clean --noconfirm --windowed --name "Scan Studio" main.py
-      - name: Upload package
+          python -m pip install paddlepaddle==3.2.0 -i https://www.paddlepaddle.org.cn/packages/stable/cpu/
+          python -m pip install -e ".[paddle,build,dev]"
+
+      - name: Download and cache Russian and English PaddleOCR models
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PADDLE_PDX_CACHE_HOME = (Join-Path $PWD "vendor\paddlex_cache")
+          New-Item -ItemType Directory -Force -Path $env:PADDLE_PDX_CACHE_HOME | Out-Null
+          python scripts\preload_ocr_models.py
+
+      - name: Build self-contained application folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m PyInstaller --clean --noconfirm --onedir --windowed --name "Scan Studio" --collect-all PySide6 --collect-all cv2 --collect-all pypdfium2 --collect-all pytesseract --collect-all paddle --collect-all paddleocr --collect-all paddlex --hidden-import win32com.client --hidden-import pythoncom --hidden-import pywintypes main.py
+
+          if (-not (Test-Path "dist\Scan Studio\Scan Studio.exe")) {
+            throw "PyInstaller did not create Scan Studio.exe"
+          }
+
+          Copy-Item -Path "vendor\paddlex_cache" -Destination "dist\Scan Studio\paddlex_cache" -Recurse -Force
+          Copy-Item -Path "vendor\tesseract" -Destination "dist\Scan Studio\tesseract" -Recurse -Force
+
+      - name: Build the EXE installer with Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+          $compilerCandidates = @(
+            "$programFilesX86\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          $compiler = $compilerCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $compiler) { throw "Inno Setup compiler ISCC.exe was not found." }
+          & $compiler "installer\ScanStudio.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "output\ScanStudio-Setup-0.1.0.exe")) {
+            throw "Installer EXE was not produced."
+          }
+
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: scan-studio-${{ matrix.os }}
-          path: dist/
+          name: ScanStudio-Windows-Setup
+          path: output/ScanStudio-Setup-0.1.0.exe
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Scan Studio ${{ github.ref_name }}
+          generate_release_notes: true
+          files: output/ScanStudio-Setup-0.1.0.exe
