@@ -11,7 +11,7 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 PDF_EXTENSIONS = {".pdf"}
 
 
-def load_pages(paths: list[str | Path], pdf_dpi: int = 220) -> list[ScanPage]:
+def load_pages(paths: list[str | Path], pdf_dpi: int = 300) -> list[ScanPage]:
     """Load images, multipage TIFFs and PDFs into RGB page objects."""
     pages: list[ScanPage] = []
     for raw_path in paths:
