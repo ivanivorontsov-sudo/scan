@@ -1,0 +1,14 @@
+# Core desktop application
+PySide6>=6.7
+Pillow>=10.2
+pypdfium2>=4.30
+pytesseract>=0.3.13
+opencv-python-headless>=4.10
+reportlab>=4.2
+python-docx>=1.1
+openpyxl>=3.1
+
+# Optional OCR engines/tools:
+# pip install paddleocr>=3.8.0   (large models; downloaded on first use)
+# pip install ocrmypdf>=16.0     (PDF/A export; also needs Tesseract and Ghostscript)
+# Windows scanner support: pip install pywin32
