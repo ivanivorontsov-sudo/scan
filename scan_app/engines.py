@@ -9,6 +9,7 @@ import pytesseract
 from PIL import Image, ImageEnhance, ImageOps
 
 from .models import OCRWord
+from .runtime import configure_bundled_tesseract, configure_paddlex_cache
 
 
 def prepare_image(image: Image.Image, enhance: bool = True, deskew: bool = True) -> Image.Image:
@@ -44,6 +45,7 @@ def prepare_image(image: Image.Image, enhance: bool = True, deskew: bool = True)
 
 
 def _tesseract_words(image: Image.Image, languages: str, psm: int = 3) -> list[OCRWord]:
+    configure_bundled_tesseract()
     try:
         pytesseract.get_tesseract_version()
     except Exception as exc:
@@ -92,6 +94,7 @@ def _tesseract_words(image: Image.Image, languages: str, psm: int = 3) -> list[O
 
 @lru_cache(maxsize=4)
 def _paddle_engine(language: str):
+    configure_paddlex_cache()
     try:
         from paddleocr import PaddleOCR
     except ImportError as exc:
