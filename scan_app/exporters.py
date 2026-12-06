@@ -376,42 +376,43 @@ def export_document(
     pages: list[ScanPage],
     output: str | Path,
     languages: str = "rus+eng",
+    format_override: str | None = None,
 ):
     if not pages:
         raise ValueError("Сначала добавьте или отсканируйте страницы.")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    suffix = output.suffix.lower()
+    suffix = (format_override or output.suffix).lower().lstrip(".")
 
-    if suffix == ".pdf":
+    if suffix == "pdf":
         save_searchable_pdf(pages, output, include_ocr=True)
-    elif suffix == ".pdfa":
+    elif suffix == "pdfa":
         save_pdfa(pages, output, languages=languages)
-    elif suffix == ".docx":
+    elif suffix == "docx":
         save_docx(pages, output)
-    elif suffix == ".txt":
+    elif suffix == "txt":
         save_text(pages, output)
-    elif suffix in {".md", ".markdown"}:
+    elif suffix in {"md", "markdown"}:
         save_text(pages, output, markdown=True)
-    elif suffix in {".html", ".htm"}:
+    elif suffix in {"html", "htm"}:
         save_html(pages, output)
-    elif suffix == ".json":
+    elif suffix == "json":
         save_json(pages, output)
-    elif suffix == ".xlsx":
+    elif suffix == "xlsx":
         save_spreadsheet(pages, output)
-    elif suffix == ".csv":
+    elif suffix == "csv":
         save_csv(pages, output)
-    elif suffix == ".rtf":
+    elif suffix == "rtf":
         save_rtf(pages, output)
-    elif suffix == ".epub":
+    elif suffix == "epub":
         save_epub(pages, output)
-    elif suffix in {".tif", ".tiff"}:
+    elif suffix in {"tif", "tiff"}:
         save_tiff(pages, output)
-    elif suffix == ".png":
+    elif suffix == "png":
         return save_raster_pages(pages, output, "PNG")
-    elif suffix in {".jpg", ".jpeg"}:
+    elif suffix in {"jpg", "jpeg"}:
         return save_raster_pages(pages, output, "JPEG")
-    elif suffix == ".webp":
+    elif suffix == "webp":
         return save_raster_pages(pages, output, "WEBP")
     else:
         raise ValueError(f"Неизвестный формат экспорта: {suffix}")
