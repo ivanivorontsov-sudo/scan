@@ -19,7 +19,7 @@ from .models import OCRWord, ScanPage, group_words_into_lines, page_text
 
 
 FORMATS = [
-    ("Поисковый PDF", ".pdf"),
+    ("PDF (текстовый слой после OCR)", ".pdf"),
     ("PDF/A (архивный)", ".pdfa"),
     ("Word", ".docx"),
     ("Текст", ".txt"),
