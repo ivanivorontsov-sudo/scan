@@ -32,7 +32,7 @@ def configure_bundled_tesseract() -> bool:
         import pytesseract
 
         pytesseract.pytesseract.tesseract_cmd = str(executable)
-        os.environ["TESSDATA_PREFIX"] = str(tessdata)
+        os.environ["TESSDATA_PREFIX"] = str(folder)
         os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
         if os.name == "nt" and hasattr(os, "add_dll_directory"):
             try:
