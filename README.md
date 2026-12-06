@@ -33,6 +33,19 @@
 - [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF)
 - [Tesseract](https://github.com/tesseract-ocr/tesseract)
 
+## Готовый установщик Windows
+
+GitHub Actions собирает самораспаковывающийся установщик Inno Setup: **ScanStudio-Setup-0.1.0.exe**. В установщик включены приложение и его Python-зависимости, Tesseract OCR, языковые модели `rus` и `eng`, PaddleOCR/PaddlePaddle и прогретые OCR-модели для русского и английского. На обычном Windows-компьютере отдельно устанавливать Python или Tesseract не требуется.
+
+Получить установщик:
+1. Откройте вкладку [Actions](https://github.com/ivanivorontsov-sudo/scan/actions).
+2. Выберите последний успешный запуск **Build Scan Studio Windows Installer**.
+3. В блоке Artifacts скачайте `ScanStudio-Windows-Setup` и распакуйте ZIP с EXE.
+
+После создания тега вида `v0.1.0` CI также опубликует GitHub Release с этим установщиком.
+
+**Примечание о PaddleOCR-VL:** код встроен в программу, но его большая модель анализа макета не включена в установщик. При первом использовании команды «Умный разбор макета» модель будет загружена в локальный кэш пользователя. Основное OCR (Tesseract и PaddleOCR для русского/английского) уже входит в установщик и работает локально.
+
 ## Установка
 
 Требования: Python 3.10+, Windows 10/11, Linux или macOS. Для обычного OCR необходим системный Tesseract и языковые данные rus и eng.
