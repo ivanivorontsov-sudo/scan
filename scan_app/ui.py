@@ -1,0 +1,453 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from PIL import Image
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QAction, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+    QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolBar,
+    QVBoxLayout, QWidget,
+)
+
+from .advanced import run_paddle_document_parser
+from .document import load_pages
+from .engines import recognize
+from .exporters import FORMATS, export_document
+from .models import ScanPage, page_text
+from .scanner import capture_from_scanner
+
+
+class OCRWorker(QThread):
+    progress = Signal(int, int)
+    completed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, pages: list[ScanPage], engine: str, languages: str):
+        super().__init__()
+        self.pages = pages
+        self.engine = engine
+        self.languages = languages
+
+    def run(self):
+        try:
+            results = []
+            total = len(self.pages)
+            for index, page in enumerate(self.pages):
+                words = recognize(
+                    page.image,
+                    engine=self.engine,
+                    languages=self.languages,
+                    psm=3,
+                    enhance=True,
+                    deskew=True,
+                )
+                results.append((index, words))
+                self.progress.emit(index + 1, total)
+            self.completed.emit(results)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class LayoutWorker(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, pages: list[ScanPage], destination: str):
+        super().__init__()
+        self.pages = pages
+        self.destination = destination
+
+    def run(self):
+        try:
+            result = run_paddle_document_parser(self.pages, self.destination)
+            self.completed.emit(str(result))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Scan Studio — сканирование и распознавание")
+        self.resize(1280, 820)
+        self.setMinimumSize(920, 620)
+        self.pages: list[ScanPage] = []
+        self.current_index = -1
+        self.ocr_worker: OCRWorker | None = None
+        self.layout_worker: LayoutWorker | None = None
+        self._changing_editor = False
+
+        self._build_ui()
+        self._build_menu()
+        self._set_ready(False)
+
+    def _build_ui(self):
+        toolbar = QToolBar("Основные действия")
+        toolbar.setMovable(False)
+        self.addToolBar(toolbar)
+
+        actions = [
+            ("Добавить файлы", self.open_files),
+            ("Сканировать", self.scan_page),
+            ("Распознать всё", self.start_ocr),
+            ("Умный разбор макета", self.start_layout_parser),
+        ]
+        for label, callback in actions:
+            button = QPushButton(label)
+            button.clicked.connect(callback)
+            toolbar.addWidget(button)
+
+        toolbar.addSeparator()
+        toolbar.addWidget(QLabel("Движок: "))
+        self.engine_combo = QComboBox()
+        self.engine_combo.addItem("Tesseract · быстрый локальный", "tesseract")
+        self.engine_combo.addItem("PaddleOCR · нейросеть", "paddle")
+        self.engine_combo.setMinimumWidth(220)
+        toolbar.addWidget(self.engine_combo)
+
+        toolbar.addWidget(QLabel("Языки: "))
+        self.language_combo = QComboBox()
+        self.language_combo.setEditable(True)
+        self.language_combo.addItems(["rus+eng", "eng", "rus", "pol+eng", "deu+eng", "fra+eng"])
+        self.language_combo.setCurrentText("rus+eng")
+        self.language_combo.setToolTip("Коды языковых моделей Tesseract, например rus+eng")
+        self.language_combo.setMinimumWidth(110)
+        toolbar.addWidget(self.language_combo)
+
+        toolbar.addSeparator()
+        toolbar.addWidget(QLabel("Экспорт: "))
+        self.format_combo = QComboBox()
+        for label, suffix in FORMATS:
+            self.format_combo.addItem(f"{label} ({suffix})", suffix)
+        self.format_combo.setMinimumWidth(190)
+        toolbar.addWidget(self.format_combo)
+        export_button = QPushButton("Сохранить")
+        export_button.setObjectName("primaryButton")
+        export_button.clicked.connect(self.export_file)
+        toolbar.addWidget(export_button)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(12, 12, 8, 12)
+        left_head = QHBoxLayout()
+        self.pages_label = QLabel("Страницы · 0")
+        self.pages_label.setObjectName("sectionLabel")
+        left_head.addWidget(self.pages_label)
+        left_head.addStretch()
+        remove_button = QPushButton("Удалить")
+        remove_button.clicked.connect(self.remove_current_page)
+        left_head.addWidget(remove_button)
+        left_layout.addLayout(left_head)
+
+        self.page_list = QListWidget()
+        self.page_list.currentRowChanged.connect(self.show_page)
+        left_layout.addWidget(self.page_list, 1)
+        clear_button = QPushButton("Очистить проект")
+        clear_button.clicked.connect(self.clear_pages)
+        left_layout.addWidget(clear_button)
+        splitter.addWidget(left)
+
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(8, 12, 12, 12)
+        self.tabs = QTabWidget()
+
+        self.preview_scroll = QScrollArea()
+        self.preview_scroll.setWidgetResizable(True)
+        self.preview_label = QLabel("Добавьте сканы или отсканируйте страницу")
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_label.setMinimumSize(300, 300)
+        self.preview_label.setObjectName("previewArea")
+        self.preview_scroll.setWidget(self.preview_label)
+        self.tabs.addTab(self.preview_scroll, "Просмотр страницы")
+
+        self.text_editor = QPlainTextEdit()
+        self.text_editor.setPlaceholderText(
+            "Здесь появится распознанный текст. Его можно исправить перед экспортом."
+        )
+        self.text_editor.textChanged.connect(self.editor_changed)
+        self.tabs.addTab(self.text_editor, "Текст и правка")
+        right_layout.addWidget(self.tabs, 1)
+
+        bottom = QHBoxLayout()
+        self.status_label = QLabel("Готово к работе")
+        bottom.addWidget(self.status_label, 1)
+        self.progress = QProgressBar()
+        self.progress.setMaximumWidth(240)
+        self.progress.setTextVisible(True)
+        self.progress.setValue(0)
+        bottom.addWidget(self.progress)
+        right_layout.addLayout(bottom)
+        splitter.addWidget(right)
+        splitter.setSizes([280, 1000])
+        self.setCentralWidget(splitter)
+
+        status = QStatusBar()
+        status.showMessage("Scan Studio · локальная обработка документов")
+        self.setStatusBar(status)
+
+        self.setStyleSheet("""
+            QMainWindow, QWidget { background: #f4f7fb; color: #182536; font-size: 13px; }
+            QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid #dce4ed; spacing: 7px; padding: 8px; }
+            QPushButton { background: #ffffff; border: 1px solid #d4deea; border-radius: 8px; padding: 8px 12px; }
+            QPushButton:hover { background: #edf3fa; border-color: #9eb3c9; }
+            QPushButton#primaryButton { background: #174a78; color: white; border-color: #174a78; font-weight: 600; }
+            QPushButton#primaryButton:hover { background: #236596; }
+            QComboBox { background: white; border: 1px solid #d4deea; border-radius: 7px; padding: 6px; }
+            QListWidget, QPlainTextEdit, QTabWidget::pane { background: white; border: 1px solid #dce4ed; border-radius: 9px; }
+            QListWidget { padding: 5px; }
+            QListWidget::item { padding: 10px 8px; border-radius: 6px; }
+            QListWidget::item:selected { background: #dceaf7; color: #123e66; }
+            QPlainTextEdit { padding: 12px; selection-background-color: #a8cae8; font-family: "Segoe UI", "DejaVu Sans", sans-serif; font-size: 14px; }
+            QTabBar::tab { background: #e9eef4; border-radius: 6px; padding: 8px 14px; margin: 2px; }
+            QTabBar::tab:selected { background: white; font-weight: 600; }
+            QLabel#sectionLabel { font-size: 15px; font-weight: 700; }
+            QLabel#previewArea { background: #e8edf3; color: #6b7a8b; border-radius: 8px; }
+            QProgressBar { border: 1px solid #d4deea; border-radius: 6px; background: white; text-align: center; min-height: 18px; }
+            QProgressBar::chunk { background: #2f7ab3; border-radius: 5px; }
+            QStatusBar { background: white; border-top: 1px solid #dce4ed; }
+        """)
+
+    def _build_menu(self):
+        menu = self.menuBar().addMenu("Файл")
+        for title, callback in [
+            ("Добавить файлы…", self.open_files),
+            ("Сохранить результат…", self.export_file),
+            ("Выход", self.close),
+        ]:
+            action = QAction(title, self)
+            action.triggered.connect(callback)
+            menu.addAction(action)
+
+        help_menu = self.menuBar().addMenu("Справка")
+        about = QAction("О программе", self)
+        about.triggered.connect(self.show_about)
+        help_menu.addAction(about)
+
+    def _set_ready(self, ready: bool):
+        self.format_combo.setEnabled(ready)
+        self.page_list.setEnabled(ready)
+        self.tabs.setEnabled(ready)
+
+    def _refresh_list(self):
+        self.page_list.blockSignals(True)
+        self.page_list.clear()
+        for index, page in enumerate(self.pages, start=1):
+            label = page.source or f"Страница {index}"
+            self.page_list.addItem(QListWidgetItem(f"{index:03d}  ·  {label}"))
+        self.pages_label.setText(f"Страницы · {len(self.pages)}")
+        self.page_list.blockSignals(False)
+        if self.pages:
+            self.page_list.setCurrentRow(min(max(self.current_index, 0), len(self.pages) - 1))
+            self._set_ready(True)
+        else:
+            self.current_index = -1
+            self.preview_label.setText("Добавьте сканы или отсканируйте страницу")
+            self.preview_label.setPixmap(QPixmap())
+            self.text_editor.clear()
+            self._set_ready(False)
+
+    def open_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Добавить документы", "",
+            "Документы и изображения (*.pdf *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;Все файлы (*)",
+        )
+        if not paths:
+            return
+        try:
+            incoming = load_pages(paths)
+            self.pages.extend(incoming)
+            self.current_index = len(self.pages) - len(incoming)
+            self._refresh_list()
+            self.status_label.setText(f"Добавлено страниц: {len(incoming)}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Не удалось открыть файл", str(exc))
+
+    def scan_page(self):
+        try:
+            path = capture_from_scanner(300)
+            incoming = load_pages([path])
+            self.pages.extend(incoming)
+            self.current_index = len(self.pages) - 1
+            self._refresh_list()
+            self.status_label.setText(f"Скан сохранён: {path}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Сканирование", str(exc))
+
+    def show_page(self, row: int):
+        if row < 0 or row >= len(self.pages):
+            return
+        self._save_editor_to_page()
+        self.current_index = row
+        page = self.pages[row]
+        image = page.image.convert("RGB")
+        raw = image.tobytes("raw", "RGB")
+        qimage = QImage(raw, image.width, image.height, image.width * 3, QImage.Format.Format_RGB888).copy()
+        pixmap = QPixmap.fromImage(qimage)
+        self.preview_label.setPixmap(
+            pixmap.scaled(
+                self.preview_scroll.viewport().size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        self._changing_editor = True
+        self.text_editor.setPlainText(page_text(page))
+        self._changing_editor = False
+        self.status_label.setText(
+            f"Страница {row + 1} · {page.width} × {page.height} · {page.source}"
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if 0 <= self.current_index < len(self.pages):
+            self.show_page(self.current_index)
+
+    def _save_editor_to_page(self):
+        if 0 <= self.current_index < len(self.pages) and not self._changing_editor:
+            self.pages[self.current_index].edited_text = self.text_editor.toPlainText()
+
+    def editor_changed(self):
+        if not self._changing_editor:
+            self._save_editor_to_page()
+
+    def remove_current_page(self):
+        row = self.page_list.currentRow()
+        if row < 0 or row >= len(self.pages):
+            return
+        del self.pages[row]
+        self.current_index = min(row, len(self.pages) - 1)
+        self._refresh_list()
+
+    def clear_pages(self):
+        if not self.pages:
+            return
+        answer = QMessageBox.question(self, "Очистить проект", "Удалить все добавленные страницы?")
+        if answer == QMessageBox.StandardButton.Yes:
+            self.pages.clear()
+            self.current_index = -1
+            self._refresh_list()
+            self.status_label.setText("Проект очищен")
+
+    def start_ocr(self):
+        if not self.pages:
+            QMessageBox.information(self, "Распознавание", "Сначала добавьте или отсканируйте страницы.")
+            return
+        if self.ocr_worker and self.ocr_worker.isRunning():
+            return
+        self._save_editor_to_page()
+        engine = self.engine_combo.currentData()
+        languages = self.language_combo.currentText().strip() or "rus+eng"
+        self.progress.setRange(0, len(self.pages))
+        self.progress.setValue(0)
+        self.status_label.setText("Распознавание страниц…")
+        self.ocr_worker = OCRWorker(self.pages.copy(), engine, languages)
+        self.ocr_worker.progress.connect(self._ocr_progress)
+        self.ocr_worker.completed.connect(self._ocr_completed)
+        self.ocr_worker.failed.connect(self._worker_failed)
+        self.ocr_worker.start()
+
+    def _ocr_progress(self, done: int, total: int):
+        self.progress.setMaximum(total)
+        self.progress.setValue(done)
+        self.status_label.setText(f"Распознано страниц: {done} / {total}")
+
+    def _ocr_completed(self, results):
+        for index, words in results:
+            if index < len(self.pages):
+                self.pages[index].words = words
+                self.pages[index].edited_text = None
+        self.progress.setValue(len(self.pages))
+        self._refresh_list()
+        self.status_label.setText("Распознавание завершено. Проверьте текст перед экспортом.")
+        QMessageBox.information(self, "Готово", "Распознавание завершено. Текст можно исправить во вкладке «Текст и правка».")
+
+    def _worker_failed(self, message: str):
+        self.progress.setValue(0)
+        self.status_label.setText("Обработка не завершена")
+        QMessageBox.critical(self, "Ошибка обработки", message)
+
+    def start_layout_parser(self):
+        if not self.pages:
+            QMessageBox.information(self, "Умный разбор", "Сначала добавьте документ.")
+            return
+        if self.layout_worker and self.layout_worker.isRunning():
+            return
+        destination = QFileDialog.getExistingDirectory(self, "Папка для результатов PaddleOCR-VL")
+        if not destination:
+            return
+        self._save_editor_to_page()
+        self.status_label.setText("PaddleOCR-VL анализирует структуру документа…")
+        self.layout_worker = LayoutWorker(self.pages.copy(), destination)
+        self.layout_worker.completed.connect(self._layout_completed)
+        self.layout_worker.failed.connect(self._worker_failed)
+        self.layout_worker.start()
+
+    def _layout_completed(self, destination: str):
+        self.status_label.setText("Разбор структуры завершён")
+        QMessageBox.information(
+            self, "Умный разбор завершён",
+            "PaddleOCR-VL сохранил результаты разбора (Markdown/структурированные данные) в папку:\n"
+            + destination,
+        )
+
+    def export_file(self):
+        if not self.pages:
+            QMessageBox.information(self, "Экспорт", "Нет страниц для экспорта.")
+            return
+        self._save_editor_to_page()
+        suffix = self.format_combo.currentData()
+        label = self.format_combo.currentText()
+        name = f"scan-studio{suffix}"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить документ", name, f"{label} (*{suffix});;Все файлы (*)"
+        )
+        if not path:
+            return
+        destination = Path(path)
+        if not destination.suffix:
+            destination = destination.with_suffix(suffix)
+        try:
+            result = export_document(
+                self.pages,
+                destination,
+                languages=self.language_combo.currentText().strip() or "eng",
+            )
+            if destination.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+                QMessageBox.information(self, "Экспорт завершён", f"Страницы сохранены в:\n{result}")
+            else:
+                QMessageBox.information(self, "Экспорт завершён", f"Файл создан:\n{result}")
+            self.status_label.setText(f"Экспортировано: {destination.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка экспорта", str(exc))
+
+    def show_about(self):
+        QMessageBox.about(
+            self,
+            "О Scan Studio",
+            "<h2>Scan Studio 0.1.0</h2>"
+            "<p>Локальное сканирование, OCR и экспорт документов.</p>"
+            "<p>Движки: Tesseract, PaddleOCR; расширенный разбор: PaddleOCR-VL; "
+            "PDF/A: OCRmyPDF.</p>"
+            "<p>Документы обрабатываются на этом компьютере. Облачная отправка не используется.</p>"
+            "<p>Лицензия приложения: GNU GPL v3 or later.</p>",
+        )
+
+
+def run():
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("Scan Studio")
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
