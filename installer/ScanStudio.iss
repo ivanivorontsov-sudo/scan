@@ -15,7 +15,6 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\output
 OutputBaseFilename=ScanStudio-Setup-{#AppVersion}
-SetupIconFile=
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
