@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from .models import ScanPage
@@ -13,32 +14,37 @@ def run_paddle_document_parser(pages: list[ScanPage], output_dir: str | Path) ->
 
     configure_paddlex_cache()
     try:
+        import numpy as np
         from paddleocr import PaddleOCRVL
     except ImportError as exc:
         raise RuntimeError(
-            "Модуль разбора структуры входит в полную сборку Scan Studio. "
-            "В исходной среде установите paddleocr[doc-parser] и PaddlePaddle."
+            "Не удалось загрузить PaddleOCR-VL. Полная сборка включает библиотеку, "
+            "но для первого запуска этого режима нужны его большие модели и доступ к интернету."
         ) from exc
 
     output_dir = Path(output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-
     pipeline = PaddleOCRVL(pipeline_version="v1.8")
     structured_pages = []
-    for page_index, page in enumerate(pages, start=1):
-        result = list(pipeline.predict(input=page.image.convert("RGB")))
-        structured_pages.extend(result)
-        for item_index, item in enumerate(result, start=1):
-            save_method = getattr(item, "save_to_markdown", None)
-            if callable(save_method):
-                save_method(save_path=str(output_dir / f"page-{page_index:04d}-{item_index:02d}.md"))
+
+    with tempfile.TemporaryDirectory(prefix="scan-studio-vl-") as temp_dir:
+        temp_root = Path(temp_dir)
+        for page_index, page in enumerate(pages, start=1):
+            image_path = temp_root / f"page-{page_index:04d}.png"
+            page.image.convert("RGB").save(image_path, format="PNG")
+            result = list(pipeline.predict(input=str(image_path)))
+            structured_pages.extend(result)
+            for item in result:
+                save_method = getattr(item, "save_to_markdown", None)
+                if callable(save_method):
+                    save_method(save_path=str(output_dir))
 
     if len(pages) > 1 and structured_pages:
         restructure = getattr(pipeline, "restructure_pages", None)
         if callable(restructure):
-            for index, item in enumerate(restructure(structured_pages), start=1):
+            for item in restructure(structured_pages):
                 save_method = getattr(item, "save_to_markdown", None)
                 if callable(save_method):
-                    save_method(save_path=str(output_dir / f"document-{index:02d}.md"))
+                    save_method(save_path=str(output_dir))
 
     return output_dir
