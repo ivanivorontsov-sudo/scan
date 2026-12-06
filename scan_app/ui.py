@@ -236,7 +236,11 @@ class MainWindow(QMainWindow):
         self.page_list.setEnabled(ready)
         self.tabs.setEnabled(ready)
 
-    def _refresh_list(self):
+    def _refresh_list(self, save_editor: bool = True):
+        if save_editor:
+            self._save_editor_to_page()
+        selected = min(max(self.current_index, 0), len(self.pages) - 1) if self.pages else -1
+        self.current_index = -1
         self.page_list.blockSignals(True)
         self.page_list.clear()
         for index, page in enumerate(self.pages, start=1):
@@ -245,7 +249,7 @@ class MainWindow(QMainWindow):
         self.pages_label.setText(f"Страницы · {len(self.pages)}")
         self.page_list.blockSignals(False)
         if self.pages:
-            self.page_list.setCurrentRow(min(max(self.current_index, 0), len(self.pages) - 1))
+            self.page_list.setCurrentRow(selected)
             self._set_ready(True)
         else:
             self.current_index = -1
@@ -263,9 +267,10 @@ class MainWindow(QMainWindow):
             return
         try:
             incoming = load_pages(paths)
+            self._save_editor_to_page()
             self.pages.extend(incoming)
             self.current_index = len(self.pages) - len(incoming)
-            self._refresh_list()
+            self._refresh_list(save_editor=False)
             self.status_label.setText(f"Добавлено страниц: {len(incoming)}")
         except Exception as exc:
             QMessageBox.critical(self, "Не удалось открыть файл", str(exc))
@@ -274,9 +279,10 @@ class MainWindow(QMainWindow):
         try:
             path = capture_from_scanner(300)
             incoming = load_pages([path])
+            self._save_editor_to_page()
             self.pages.extend(incoming)
             self.current_index = len(self.pages) - 1
-            self._refresh_list()
+            self._refresh_list(save_editor=False)
             self.status_label.setText(f"Скан сохранён: {path}")
         except Exception as exc:
             QMessageBox.warning(self, "Сканирование", str(exc))
@@ -322,9 +328,10 @@ class MainWindow(QMainWindow):
         row = self.page_list.currentRow()
         if row < 0 or row >= len(self.pages):
             return
+        self._save_editor_to_page()
         del self.pages[row]
         self.current_index = min(row, len(self.pages) - 1)
-        self._refresh_list()
+        self._refresh_list(save_editor=False)
 
     def clear_pages(self):
         if not self.pages:
@@ -333,7 +340,7 @@ class MainWindow(QMainWindow):
         if answer == QMessageBox.StandardButton.Yes:
             self.pages.clear()
             self.current_index = -1
-            self._refresh_list()
+            self._refresh_list(save_editor=False)
             self.status_label.setText("Проект очищен")
 
     def start_ocr(self):
@@ -365,7 +372,7 @@ class MainWindow(QMainWindow):
                 self.pages[index].words = words
                 self.pages[index].edited_text = None
         self.progress.setValue(len(self.pages))
-        self._refresh_list()
+        self._refresh_list(save_editor=False)
         self.status_label.setText("Распознавание завершено. Проверьте текст перед экспортом.")
         QMessageBox.information(self, "Готово", "Распознавание завершено. Текст можно исправить во вкладке «Текст и правка».")
 
@@ -405,20 +412,22 @@ class MainWindow(QMainWindow):
         self._save_editor_to_page()
         suffix = self.format_combo.currentData()
         label = self.format_combo.currentText()
-        name = f"scan-studio{suffix}"
+        file_suffix = ".pdf" if suffix == ".pdfa" else suffix
+        name = f"scan-studio{file_suffix}"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить документ", name, f"{label} (*{suffix});;Все файлы (*)"
+            self, "Сохранить документ", name, f"{label} (*{file_suffix});;Все файлы (*)"
         )
         if not path:
             return
         destination = Path(path)
         if not destination.suffix:
-            destination = destination.with_suffix(suffix)
+            destination = destination.with_suffix(file_suffix)
         try:
             result = export_document(
                 self.pages,
                 destination,
                 languages=self.language_combo.currentText().strip() or "eng",
+                format_override=suffix,
             )
             if destination.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
                 QMessageBox.information(self, "Экспорт завершён", f"Страницы сохранены в:\n{result}")
