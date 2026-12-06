@@ -225,6 +225,20 @@ def save_json(pages: list[ScanPage], output: str | Path):
     Path(output).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _export_rows(pages: list[ScanPage]):
+    for page_number, page in enumerate(pages, start=1):
+        if page.words:
+            for word in page.words:
+                yield (
+                    page_number, word.text, round(word.confidence, 4),
+                    word.x, word.y, word.width, word.height,
+                )
+        else:
+            text = page_text(page)
+            if text.strip():
+                yield (page_number, text, None, None, None, None, None)
+
+
 def save_spreadsheet(pages: list[ScanPage], output: str | Path):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
@@ -234,14 +248,8 @@ def save_spreadsheet(pages: list[ScanPage], output: str | Path):
     sheet = workbook.active
     sheet.title = "OCR"
     sheet.append(["Страница", "Текст", "Уверенность", "X", "Y", "Ширина", "Высота"])
-    for page_number, word in _all_words(pages):
-        sheet.append([
-            page_number, word.text, round(word.confidence, 4),
-            word.x, word.y, word.width, word.height,
-        ])
-    if sheet.max_row == 1:
-        for page_number, page in enumerate(pages, start=1):
-            sheet.append([page_number, page_text(page), None, None, None, None, None])
+    for row in _export_rows(pages):
+        sheet.append(list(row))
     for cell in sheet[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="19324D")
@@ -257,16 +265,8 @@ def save_csv(pages: list[ScanPage], output: str | Path):
     with Path(output).open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";")
         writer.writerow(["Страница", "Текст", "Уверенность", "X", "Y", "Ширина", "Высота"])
-        found = False
-        for page_number, word in _all_words(pages):
-            found = True
-            writer.writerow([
-                page_number, word.text, round(word.confidence, 4),
-                word.x, word.y, word.width, word.height,
-            ])
-        if not found:
-            for page_number, page in enumerate(pages, start=1):
-                writer.writerow([page_number, page_text(page), "", "", "", "", ""])
+        for row in _export_rows(pages):
+            writer.writerow(list(row))
 
 
 def _rtf_escape(text: str) -> str:
