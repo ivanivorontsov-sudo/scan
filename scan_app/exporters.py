@@ -116,29 +116,38 @@ def save_searchable_pdf(pages: list[ScanPage], output: str | Path, include_ocr: 
 
 
 def save_pdfa(pages: list[ScanPage], output: str | Path, languages: str = "rus+eng"):
-    """Create PDF/A using OCRmyPDF; never silently label a regular PDF as PDF/A."""
-    executable = shutil.which("ocrmypdf")
-    if not executable:
+    """Create a genuine PDF/A using the OCRmyPDF Python API."""
+    from .runtime import configure_bundled_ghostscript, configure_bundled_tesseract
+
+    configure_bundled_tesseract()
+    configure_bundled_ghostscript()
+    try:
+        import ocrmypdf
+    except ImportError as exc:
         raise RuntimeError(
-            "Экспорт PDF/A требует OCRmyPDF, Tesseract и Ghostscript. "
-            "Установите OCRmyPDF (pip install 'scan-studio[pdfa]') и Ghostscript."
-        )
+            "Экспорт PDF/A требует OCRmyPDF. Установите: pip install 'scan-studio[pdfa]'."
+        ) from exc
+
     with tempfile.TemporaryDirectory(prefix="scan-studio-pdfa-") as temp_dir:
         source = Path(temp_dir) / "source.pdf"
         save_searchable_pdf(pages, source, include_ocr=False)
         output_path = Path(output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        command = [
-            executable, "--output-type", "pdfa", "--deskew", "--rotate-pages",
-            "--jobs", "2", "-l", languages, str(source), str(output_path),
-        ]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=3600)
-        if result.returncode != 0:
-            output_path.unlink(missing_ok=True)
-            raise RuntimeError(
-                "OCRmyPDF не смог создать PDF/A.\n"
-                + (result.stderr or result.stdout or "Неизвестная ошибка")
+        try:
+            ocrmypdf.ocr(
+                source,
+                output_path,
+                output_type="pdfa",
+                deskew=True,
+                rotate_pages=True,
+                language=[item.strip() for item in languages.split("+") if item.strip()],
+                jobs=2,
+                use_threads=True,
+                progress_bar=False,
             )
+        except Exception as exc:
+            output_path.unlink(missing_ok=True)
+            raise RuntimeError(f"OCRmyPDF не смог создать PDF/A: {exc}") from exc
 
 
 def save_docx(pages: list[ScanPage], output: str | Path):
