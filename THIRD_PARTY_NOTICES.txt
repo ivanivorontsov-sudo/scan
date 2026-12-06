@@ -1,0 +1,29 @@
+Scan Studio — third-party software notices
+
+This installer bundles third-party libraries and runtimes. Each component remains
+subject to its own license; the Scan Studio GPL-3.0-or-later license does not
+replace those component licenses.
+
+Core Python packages:
+- PySide6 / Qt for Python — LGPL/GPL and commercial licensing options; see
+  https://www.qt.io/licensing/ and the license files shipped with the package.
+- Pillow — HPND license: https://github.com/python-pillow/Pillow
+- pypdfium2 and PDFium — Apache-2.0 / BSD-3-Clause components:
+  https://github.com/pypdfium2-team/pypdfium2
+- pytesseract — Apache-2.0: https://github.com/madmaze/pytesseract
+- Tesseract OCR — Apache-2.0: https://github.com/tesseract-ocr/tesseract
+- Tesseract rus/eng traineddata — Apache-2.0:
+  https://github.com/tesseract-ocr/tessdata_fast
+- OpenCV — Apache-2.0: https://github.com/opencv/opencv
+- ReportLab — BSD license: https://www.reportlab.com/
+- python-docx — MIT: https://github.com/python-openxml/python-docx
+- openpyxl — MIT: https://foss.heptapod.net/openpyxl/openpyxl
+- PaddlePaddle — Apache-2.0: https://github.com/PaddlePaddle/Paddle
+- PaddleOCR / PaddleX — Apache-2.0:
+  https://github.com/PaddlePaddle/PaddleOCR
+- PyInstaller — GPL-2.0-or-later with a special exception for bundling:
+  https://pyinstaller.org/
+
+The complete license and notice files of bundled Python distributions are
+preserved in the application build where included by their package metadata.
+The installer also installs the Scan Studio LICENSE file in the licenses folder.
