@@ -46,6 +46,7 @@ jobs:
         shell: pwsh
         run: |
           choco install tesseract --yes --no-progress
+          choco install ghostscript --yes --no-progress
           choco install innosetup --yes --no-progress
 
       - name: Bundle Tesseract runtime and Russian/English language data
@@ -85,13 +86,20 @@ jobs:
           if (-not (Test-Path "vendor\tesseract\tessdata\rus.traineddata")) { throw "rus.traineddata missing" }
           if (-not (Test-Path "vendor\tesseract\tessdata\eng.traineddata")) { throw "eng.traineddata missing" }
 
+          $gsBase = Join-Path $env:ProgramFiles "gs"
+          $gsRoot = Get-ChildItem -Path $gsBase -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $gsRoot) { throw "Ghostscript installation directory was not found." }
+          New-Item -ItemType Directory -Force -Path "vendor\ghostscript" | Out-Null
+          Copy-Item -Path (Join-Path $gsRoot.FullName "*") -Destination "vendor\ghostscript" -Recurse -Force
+          if (-not (Test-Path "vendor\ghostscript\bin\gswin64c.exe")) { throw "Bundled Ghostscript binary missing." }
+
       - name: Install full application dependencies including PaddleOCR
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           python -m pip install --upgrade pip
           python -m pip install paddlepaddle==3.2.0 -i https://www.paddlepaddle.org.cn/packages/stable/cpu/
-          python -m pip install -e ".[paddle,build,dev]"
+          python -m pip install -e ".[paddle,pdfa,build,dev]"
 
       - name: Download and cache Russian and English PaddleOCR models
         shell: pwsh
@@ -105,7 +113,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m PyInstaller --clean --noconfirm --onedir --windowed --name "Scan Studio" --collect-all PySide6 --collect-all cv2 --collect-all pypdfium2 --collect-all pytesseract --collect-all paddle --collect-all paddleocr --collect-all paddlex --hidden-import win32com.client --hidden-import pythoncom --hidden-import pywintypes main.py
+          python -m PyInstaller --clean --noconfirm --onedir --windowed --name "Scan Studio" --collect-all PySide6 --collect-all cv2 --collect-all pypdfium2 --collect-all pytesseract --collect-all paddle --collect-all paddleocr --collect-all paddlex --collect-all ocrmypdf --collect-all pikepdf --hidden-import win32com.client --hidden-import pythoncom --hidden-import pywintypes main.py
 
           if (-not (Test-Path "dist\Scan Studio\Scan Studio.exe")) {
             throw "PyInstaller did not create Scan Studio.exe"
