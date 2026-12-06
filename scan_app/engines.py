@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import json
 
 import cv2
 import numpy as np
@@ -142,6 +143,11 @@ def _paddle_words(image: Image.Image, languages: str) -> list[OCRWord]:
         payload = getattr(result, "json", result)
         if callable(payload):
             payload = payload()
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
         if isinstance(payload, dict) and "res" in payload:
             payload = payload["res"]
         if not isinstance(payload, dict):
