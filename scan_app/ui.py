@@ -17,7 +17,7 @@ from .advanced import run_paddle_document_parser
 from .document import load_pages
 from .engines import recognize
 from .exporters import FORMATS, export_document
-from .models import ScanPage, page_text
+from .models import ScanPage, group_words_into_lines, page_text
 from .scanner import capture_from_scanner
 
 
@@ -318,7 +318,10 @@ class MainWindow(QMainWindow):
 
     def _save_editor_to_page(self):
         if 0 <= self.current_index < len(self.pages) and not self._changing_editor:
-            self.pages[self.current_index].edited_text = self.text_editor.toPlainText()
+            page = self.pages[self.current_index]
+            current_text = self.text_editor.toPlainText()
+            original_text = "\\n".join(group_words_into_lines(page.words))
+            page.edited_text = None if current_text == original_text else current_text
 
     def editor_changed(self):
         if not self._changing_editor:
