@@ -63,3 +63,29 @@ def configure_paddlex_cache() -> Path:
 
     os.environ["PADDLE_PDX_CACHE_HOME"] = str(destination)
     return destination
+
+
+def configure_bundled_ghostscript() -> bool:
+    """Expose the Ghostscript copy shipped with the installer to OCRmyPDF."""
+    root = application_root() / "ghostscript"
+    binary_dir = root / "bin"
+    executable = binary_dir / "gswin64c.exe"
+    if not executable.is_file():
+        return False
+
+    os.environ["PATH"] = str(binary_dir) + os.pathsep + os.environ.get("PATH", "")
+    os.environ["GS_PROG"] = str(executable)
+
+    resource_dirs = [
+        root / "Resource",
+        root / "lib",
+    ]
+    existing = [str(path) for path in resource_dirs if path.is_dir()]
+    if existing:
+        os.environ["GS_LIB"] = os.pathsep.join(existing)
+    if os.name == "nt" and hasattr(os, "add_dll_directory"):
+        try:
+            _DLL_HANDLES.append(os.add_dll_directory(str(binary_dir)))
+        except OSError:
+            pass
+    return True
