@@ -320,7 +320,7 @@ class MainWindow(QMainWindow):
         if 0 <= self.current_index < len(self.pages) and not self._changing_editor:
             page = self.pages[self.current_index]
             current_text = self.text_editor.toPlainText()
-            original_text = "\\n".join(group_words_into_lines(page.words))
+            original_text = "\n".join(group_words_into_lines(page.words))
             page.edited_text = None if current_text == original_text else current_text
 
     def editor_changed(self):
