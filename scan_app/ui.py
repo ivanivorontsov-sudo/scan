@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
         actions = [
             ("Добавить файлы", "Открыть изображения и PDF", self.open_files),
             ("Сканировать", "Получить одну страницу со сканера", self.scan_page),
-            ("PDF", "Сканировать одну или несколько страниц сразу в PDF", self.scan_to_pdf),
+            ("В PDF", "Сканировать одну или несколько страниц сразу в PDF", self.scan_to_pdf),
             ("OCR", "Распознать текст на добавленных страницах", self.start_ocr),
             ("Макет", "Распознать сложную структуру документа", self.start_layout_parser),
         ]
@@ -385,7 +385,7 @@ class MainWindow(QMainWindow):
                 self,
                 "Следующая страница",
                 f"Страница {len(scanned_pages)} отсканирована.\n"
-                "Положите следующую страницу в сканер и нажмите «Да».\n"
+                "Подготовьте следующую страницу и нажмите «Да».\n"
                 "Нажмите «Нет», чтобы создать PDF.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
