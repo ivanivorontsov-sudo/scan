@@ -7,6 +7,7 @@ from PIL import Image
 from PySide6.QtCore import Qt, QThread, Signal, QSettings
 from PySide6.QtGui import QAction, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
+    QDialog,
     QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolBar,
@@ -111,7 +112,7 @@ class MainWindow(QMainWindow):
 
     def open_scanner_settings(self):
         dialog = ScannerSettingsDialog(self.scanner_settings, self)
-        if dialog.exec() == dialog.DialogCode.Accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self.scanner_settings = dialog.settings
             self._store_scanner_settings()
             self.status_label.setText(
