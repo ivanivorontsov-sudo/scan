@@ -326,6 +326,8 @@ class MainWindow(QMainWindow):
         try:
             path = capture_from_scanner(self.scanner_settings)
             incoming = load_pages([path])
+            for page in incoming:
+                page.dpi_x = page.dpi_y = self.scanner_settings.resolution
             self._save_editor_to_page()
             self.pages.extend(incoming)
             self.current_index = len(self.pages) - 1
@@ -357,6 +359,8 @@ class MainWindow(QMainWindow):
             try:
                 image_path = capture_from_scanner(self.scanner_settings)
                 batch = load_pages([image_path])
+                for page in batch:
+                    page.dpi_x = page.dpi_y = self.scanner_settings.resolution
                 scanned_pages.extend(batch)
                 self.pages.extend(batch)
                 self.current_index = len(self.pages) - 1
