@@ -33,6 +33,8 @@ class ScanPage:
     words: list[OCRWord] = field(default_factory=list)
     edited_text: str | None = None
     rotation: int = 0
+    dpi_x: int = 300
+    dpi_y: int = 300
 
     @property
     def width(self) -> int:
