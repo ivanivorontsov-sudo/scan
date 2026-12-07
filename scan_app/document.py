@@ -32,7 +32,7 @@ def load_pages(paths: list[str | Path], pdf_dpi: int = 300) -> list[ScanPage]:
                 for page_index in range(len(pdf)):
                     bitmap = pdf[page_index].render(scale=scale)
                     image = bitmap.to_pil().convert("RGB")
-                    pages.append(ScanPage(image=image, source=f"{path.name} · {page_index + 1}"))
+                    pages.append(ScanPage(image=image, source=f"{path.name} · {page_index + 1}", dpi_x=pdf_dpi, dpi_y=pdf_dpi))
             finally:
                 pdf.close()
             continue
@@ -42,9 +42,16 @@ def load_pages(paths: list[str | Path], pdf_dpi: int = 300) -> list[ScanPage]:
                 frame_count = getattr(source, "n_frames", 1)
                 for frame_index in range(frame_count):
                     source.seek(frame_index)
+                    raw_dpi = source.info.get("dpi", (300, 300))
+                    try:
+                        dpi_x, dpi_y = (int(round(float(raw_dpi[0]))), int(round(float(raw_dpi[1]))))
+                    except (TypeError, ValueError, IndexError):
+                        dpi_x = dpi_y = 300
+                    dpi_x = max(1, dpi_x)
+                    dpi_y = max(1, dpi_y)
                     image = ImageOps.exif_transpose(source.copy()).convert("RGB")
                     label = path.name if frame_count == 1 else f"{path.name} · {frame_index + 1}"
-                    pages.append(ScanPage(image=image, source=label))
+                    pages.append(ScanPage(image=image, source=label, dpi_x=dpi_x, dpi_y=dpi_y))
             continue
 
         raise ValueError(f"Формат {suffix or 'без расширения'} не поддерживается: {path.name}")
