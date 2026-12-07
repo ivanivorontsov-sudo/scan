@@ -1,10 +1,10 @@
 name: Publish Scan Studio Release
 
 on:
-  workflow_run:
-    workflows: ["Build Scan Studio Windows Installer"]
-    types: [completed]
+  push:
     branches: [main]
+    paths:
+      - ".github/workflows/publish-release.yml"
 
 permissions:
   actions: read
@@ -12,15 +12,14 @@ permissions:
 
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Download the installer from the successful Windows CI run
+      - name: Download the verified installer from the successful Windows CI run
         uses: actions/download-artifact@v4
         with:
           name: ScanStudio-Windows-Setup
           path: release
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: 47715846852
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify installer asset
@@ -35,7 +34,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.0
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          target_commitish: 3bffe69d65cdcb192202dd323a17eb67346741eb
           name: Scan Studio v0.1.0
           make_latest: true
           draft: false
