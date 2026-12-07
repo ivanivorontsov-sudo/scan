@@ -34,6 +34,7 @@ FORMATS = [
     ("PNG (страницы отдельно)", ".png"),
     ("JPEG (страницы отдельно)", ".jpg"),
     ("WebP (страницы отдельно)", ".webp"),
+    ("Свиток изображений (один длинный PNG)", "scroll_png"),
 ]
 
 
@@ -412,6 +413,54 @@ def save_tiff(pages: list[ScanPage], output: str | Path):
     )
 
 
+
+def save_image_scroll(pages: list[ScanPage], output: str | Path) -> Path:
+    """Join all page images into one tall, lossless PNG in document order."""
+    if not pages:
+        raise ValueError("Нет страниц для создания свитка изображений.")
+
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    width = max(page.width for page in pages)
+    separator = 12 if len(pages) > 1 else 0
+    height = sum(page.height for page in pages) + separator * (len(pages) - 1)
+    # Avoid exhausting memory on unusually large jobs. A multi-page TIFF is
+    # better suited to very large collections of full-resolution scans.
+    if width * height > 160_000_000:
+        raise ValueError(
+            "Свиток получился слишком большим для безопасного создания в памяти. "
+            "Сохраните страницы в многостраничный TIFF или уменьшите число страниц."
+        )
+
+    scroll = Image.new("RGB", (width, height), "white")
+    y = 0
+    try:
+        for index, page in enumerate(pages):
+            image = page.image.convert("RGB")
+            x = (width - image.width) // 2
+            scroll.paste(image, (x, y))
+            y += image.height
+            if index < len(pages) - 1:
+                # A subtle divider makes page boundaries visible in the scroll.
+                scroll.paste((224, 230, 237), (0, y + separator // 2, width, y + separator // 2 + 1))
+                y += separator
+
+        dpi_x = max(1, int(getattr(pages[0], "dpi_x", 300) or 300))
+        dpi_y = max(1, int(getattr(pages[0], "dpi_y", 300) or 300))
+        scroll.save(output, format="PNG", dpi=(dpi_x, dpi_y), compress_level=3)
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise
+    finally:
+        scroll.close()
+
+    if not output.is_file() or output.stat().st_size < 50:
+        output.unlink(missing_ok=True)
+        raise RuntimeError("Не удалось создать свиток изображений.")
+    return output
+
+
 def save_raster_pages(pages: list[ScanPage], output: str | Path, image_format: str):
     target = Path(output)
     folder = target.parent / f"{target.stem}_pages"
@@ -437,7 +486,9 @@ def export_document(
     output.parent.mkdir(parents=True, exist_ok=True)
     suffix = (format_override or output.suffix).lower().lstrip(".")
 
-    if suffix == "pdf":
+    if suffix == "scroll_png":
+        return save_image_scroll(pages, output)
+    elif suffix == "pdf":
         save_searchable_pdf(pages, output, include_ocr=True)
     elif suffix == "pdfa":
         save_pdfa(pages, output, languages=languages)
