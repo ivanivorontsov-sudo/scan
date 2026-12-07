@@ -59,9 +59,14 @@ def list_scanners() -> list[ScannerDevice]:
             manager = win32com.client.Dispatch("WIA.DeviceManager")
         except Exception:
             return []
+        try:
+            infos = manager.DeviceInfos
+            device_count = int(infos.Count)
+        except Exception:
+            return []
         devices: list[ScannerDevice] = []
-        for index in range(1, int(manager.DeviceInfos.Count) + 1):
-            info = manager.DeviceInfos.Item(index)
+        for index in range(1, device_count + 1):
+            info = infos.Item(index)
             try:
                 if int(info.Type) != WIA_DEVICE_SCANNER:
                     continue
@@ -74,9 +79,12 @@ def list_scanners() -> list[ScannerDevice]:
     scanimage = shutil.which("scanimage")
     if not scanimage:
         return []
-    result = subprocess.run(
-        [scanimage, "-L"], capture_output=True, text=True, check=False, timeout=30
-    )
+    try:
+        result = subprocess.run(
+            [scanimage, "-L"], capture_output=True, text=True, check=False, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
     return parse_sane_devices(result.stdout + "\n" + result.stderr)
 
 
