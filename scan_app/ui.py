@@ -336,7 +336,7 @@ class MainWindow(QMainWindow):
 
     def scan_to_pdf(self):
         """Scan one or more pages and save their visible images into one PDF."""
-        suggested = str(Path.home() / "Documents" / "ScanStudio.pdf")
+        suggested = str(Path.home() / "ScanStudio.pdf")
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Сканировать документ в PDF",
