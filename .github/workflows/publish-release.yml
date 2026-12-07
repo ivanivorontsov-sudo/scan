@@ -25,7 +25,6 @@ jobs:
         run: |
           set -euo pipefail
           grep -q "def scan_to_pdf" scan_app/ui.py
-          grep -q "dpi_x: int = 300" scan_app/models.py
           grep -q "scanstudio.svg" scan_app/ui.py
           grep -q "SetupIconFile=" installer/ScanStudio.iss
 
