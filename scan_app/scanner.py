@@ -54,7 +54,10 @@ def list_scanners() -> list[ScannerDevice]:
             import win32com.client
         except ImportError:
             return []
-        manager = win32com.client.Dispatch("WIA.DeviceManager")
+        try:
+            manager = win32com.client.Dispatch("WIA.DeviceManager")
+        except Exception:
+            return []
         devices: list[ScannerDevice] = []
         for index in range(1, int(manager.DeviceInfos.Count) + 1):
             info = manager.DeviceInfos.Item(index)
