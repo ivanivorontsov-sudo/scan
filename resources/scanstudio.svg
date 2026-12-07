@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Scan Studio</title>
+  <desc id="desc">Original document scanning symbol: a page above a scanner with a cyan scan beam.</desc>
+  <defs>
+    <linearGradient id="bg" x1="44" y1="24" x2="468" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#183D59"/>
+      <stop offset="1" stop-color="#0B2237"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="102" y1="352" x2="410" y2="352" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#36D1CF" stop-opacity="0"/>
+      <stop offset=".48" stop-color="#36D1CF"/>
+      <stop offset="1" stop-color="#36D1CF" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="103" y="37" width="306" height="353" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+  </defs>
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#bg)"/>
+  <path d="M163 75h145l63 63v214H163z" fill="#061A2B" opacity=".38" filter="url(#shadow)"/>
+  <path d="M145 65h157l65 65v212H145z" fill="#F4F8FC"/>
+  <path d="M302 65v65h65" fill="#D8E7F1"/>
+  <path d="M302 65v65h65" fill="none" stroke="#B8CCD9" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="184" y="173" width="134" height="13" rx="6.5" fill="#9CB5C6"/>
+  <rect x="184" y="212" width="105" height="13" rx="6.5" fill="#9CB5C6"/>
+  <rect x="184" y="251" width="119" height="13" rx="6.5" fill="#9CB5C6"/>
+  <path d="M105 304h302c20 0 36 16 36 36v67c0 18-15 33-33 33H102c-18 0-33-15-33-33v-67c0-20 16-36 36-36z" fill="#E8F1F7"/>
+  <path d="M105 304h302c20 0 36 16 36 36v25H69v-25c0-20 16-36 36-36z" fill="#AFC5D4"/>
+  <path d="M80 357h352" stroke="url(#beam)" stroke-width="13" stroke-linecap="round"/>
+  <rect x="154" y="395" width="204" height="17" rx="8.5" fill="#274B64" opacity=".45"/>
+  <circle cx="385" cy="327" r="8" fill="#20B7B7"/>
+  <path d="M181 450h150" stroke="#36D1CF" stroke-width="10" stroke-linecap="round"/>
+</svg>
