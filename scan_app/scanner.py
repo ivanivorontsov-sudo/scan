@@ -11,6 +11,7 @@ from pathlib import Path
 
 WIA_DEVICE_SCANNER = 1
 WIA_FORMAT_PNG = "{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}"
+WIA_FORMAT_BMP = "{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}"
 WIA_DPS_DOCUMENT_HANDLING_SELECT = 3088
 WIA_IPS_CUR_INTENT = 6146
 WIA_IPS_XRES = 6147
@@ -162,6 +163,9 @@ def _capture_wia(settings: ScannerSettings, target: Path) -> Path:
 
         item = _find_wia_item(device, settings.source)
         properties = item.Properties
+        if settings.source in {"feeder", "flatbed"}:
+            source_flag = 1 if settings.source == "feeder" else 2
+            _set_com_property(properties, WIA_DPS_DOCUMENT_HANDLING_SELECT, source_flag)
         _set_com_property(
             properties, WIA_IPS_CUR_INTENT,
             COLOR_INTENTS.get(settings.color_mode, COLOR_INTENTS["color"]),
@@ -169,8 +173,21 @@ def _capture_wia(settings: ScannerSettings, target: Path) -> Path:
         _set_com_property(properties, WIA_IPS_XRES, settings.resolution)
         _set_com_property(properties, WIA_IPS_YRES, settings.resolution)
 
-        image = item.Transfer(WIA_FORMAT_PNG)
-        return _save_wia_image(image, target)
+        try:
+            image = item.Transfer(WIA_FORMAT_PNG)
+            return _save_wia_image(image, target)
+        except Exception as png_error:
+            bmp_target = target.with_suffix(".bmp")
+            try:
+                image = item.Transfer(WIA_FORMAT_BMP)
+                return _save_wia_image(image, bmp_target)
+            except Exception as bmp_error:
+                target.unlink(missing_ok=True)
+                bmp_target.unlink(missing_ok=True)
+                raise RuntimeError(
+                    "Сканер не смог передать изображение ни в PNG, ни в BMP. "
+                    f"PNG: {png_error}; BMP: {bmp_error}"
+                ) from bmp_error
     except Exception:
         target.unlink(missing_ok=True)
         raise
