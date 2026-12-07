@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QAction, QImage, QPixmap
+from PySide6.QtCore import Qt, QThread, Signal, QSettings
+from PySide6.QtGui import QAction, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
@@ -16,9 +16,11 @@ from PySide6.QtWidgets import (
 from .advanced import run_paddle_document_parser
 from .document import load_pages
 from .engines import recognize
-from .exporters import FORMATS, export_document
+from .exporters import FORMATS, export_document, save_scanned_pdf
 from .models import ScanPage, group_words_into_lines, page_text
-from .scanner import capture_from_scanner
+from .scanner import ScannerSettings, capture_from_scanner
+from .scanner_dialog import ScannerSettingsDialog
+from .runtime import resource_path
 
 
 class OCRWorker(QThread):
@@ -73,6 +75,10 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Scan Studio — сканирование и распознавание")
+        icon_path = resource_path("resources/scanstudio.svg")
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
+        self.scanner_settings = self._load_scanner_settings()
         self.resize(1280, 820)
         self.setMinimumSize(920, 620)
         self.pages: list[ScanPage] = []
@@ -85,6 +91,34 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._set_ready(False)
 
+    def _load_scanner_settings(self) -> ScannerSettings:
+        store = QSettings("IvanVorontsov", "Scan Studio")
+        return ScannerSettings(
+            device_id=str(store.value("scanner/device_id", "")),
+            device_name=str(store.value("scanner/device_name", "Автовыбор сканера")),
+            resolution=int(store.value("scanner/resolution", 300)),
+            color_mode=str(store.value("scanner/color_mode", "color")),
+            source=str(store.value("scanner/source", "auto")),
+        )
+
+    def _store_scanner_settings(self):
+        store = QSettings("IvanVorontsov", "Scan Studio")
+        store.setValue("scanner/device_id", self.scanner_settings.device_id)
+        store.setValue("scanner/device_name", self.scanner_settings.device_name)
+        store.setValue("scanner/resolution", self.scanner_settings.resolution)
+        store.setValue("scanner/color_mode", self.scanner_settings.color_mode)
+        store.setValue("scanner/source", self.scanner_settings.source)
+
+    def open_scanner_settings(self):
+        dialog = ScannerSettingsDialog(self.scanner_settings, self)
+        if dialog.exec() == dialog.DialogCode.Accepted:
+            self.scanner_settings = dialog.settings
+            self._store_scanner_settings()
+            self.status_label.setText(
+                f"Сканер: {self.scanner_settings.device_name} · "
+                f"{self.scanner_settings.resolution} dpi"
+            )
+
     def _build_ui(self):
         toolbar = QToolBar("Основные действия")
         toolbar.setMovable(False)
@@ -92,7 +126,9 @@ class MainWindow(QMainWindow):
 
         actions = [
             ("Добавить файлы", self.open_files),
+            ("Настройки сканера", self.open_scanner_settings),
             ("Сканировать", self.scan_page),
+            ("Сканировать в PDF", self.scan_to_pdf),
             ("Распознать всё", self.start_ocr),
             ("Умный разбор макета", self.start_layout_parser),
         ]
@@ -277,7 +313,7 @@ class MainWindow(QMainWindow):
 
     def scan_page(self):
         try:
-            path = capture_from_scanner(300)
+            path = capture_from_scanner(self.scanner_settings)
             incoming = load_pages([path])
             self._save_editor_to_page()
             self.pages.extend(incoming)
@@ -286,6 +322,82 @@ class MainWindow(QMainWindow):
             self.status_label.setText(f"Скан сохранён: {path}")
         except Exception as exc:
             QMessageBox.warning(self, "Сканирование", str(exc))
+
+    def scan_to_pdf(self):
+        """Scan one or more pages and save their visible images into one PDF."""
+        suggested = str(Path.home() / "Documents" / "ScanStudio.pdf")
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Сканировать документ в PDF",
+            suggested,
+            "PDF-документ (*.pdf)",
+        )
+        if not path:
+            return
+        destination = Path(path)
+        if destination.suffix.lower() != ".pdf":
+            destination = destination.with_suffix(".pdf")
+
+        self._save_editor_to_page()
+        scanned_pages: list[ScanPage] = []
+        self.status_label.setText("Ожидание сканера…")
+
+        while True:
+            try:
+                image_path = capture_from_scanner(self.scanner_settings)
+                batch = load_pages([image_path])
+                scanned_pages.extend(batch)
+                self.pages.extend(batch)
+                self.current_index = len(self.pages) - 1
+                self._refresh_list(save_editor=False)
+                self.status_label.setText(
+                    f"Отсканировано страниц: {len(scanned_pages)}"
+                )
+            except Exception as exc:
+                if not scanned_pages:
+                    QMessageBox.warning(self, "Сканирование в PDF", str(exc))
+                    return
+                answer = QMessageBox.question(
+                    self,
+                    "Сканирование остановлено",
+                    "Следующую страницу получить не удалось.\n"
+                    "Сохранить уже отсканированные страницы в PDF?\n\n"
+                    + str(exc),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if answer == QMessageBox.StandardButton.No:
+                    return
+                break
+
+            answer = QMessageBox.question(
+                self,
+                "Следующая страница",
+                f"Страница {len(scanned_pages)} отсканирована.\n"
+                "Положите следующую страницу в сканер и нажмите «Да».\n"
+                "Нажмите «Нет», чтобы создать PDF.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                break
+
+        try:
+            save_scanned_pdf(
+                scanned_pages,
+                destination,
+                dpi=self.scanner_settings.resolution,
+            )
+            self.status_label.setText(
+                f"PDF создан: {destination.name} · страниц: {len(scanned_pages)}"
+            )
+            QMessageBox.information(
+                self,
+                "PDF создан",
+                f"Сохранено страниц: {len(scanned_pages)}\n\n{destination}",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Не удалось создать PDF", str(exc))
 
     def show_page(self, row: int):
         if row < 0 or row >= len(self.pages):
