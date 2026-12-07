@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: scan-studio-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     name: Tests and syntax
