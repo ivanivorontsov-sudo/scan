@@ -15,6 +15,20 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: Check out the exact source used by the completed build
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Verify this build contains the complete scanner workflow and original icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q "def scan_to_pdf" scan_app/ui.py
+          grep -q "dpi_x: int = 300" scan_app/models.py
+          grep -q "scanstudio.svg" scan_app/ui.py
+          grep -q "SetupIconFile=" installer/ScanStudio.iss
+
       - name: Download the installer from the successful Windows CI run
         uses: actions/download-artifact@v4
         with:
