@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from .advanced import run_paddle_document_parser
 from .document import load_pages
 from .engines import recognize
-from .exporters import FORMATS, export_document, save_scanned_pdf
+from .exporters import FORMATS, export_document, save_raster_pages, save_scanned_pdf
 from .models import ScanPage, group_words_into_lines, page_text
 from .scanner import ScannerSettings, capture_from_scanner
 from .scanner_dialog import ScannerSettingsDialog
@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
             ("Добавить файлы", "Открыть изображения и PDF", self.open_files),
             ("Сканировать", "Получить одну страницу со сканера", self.scan_page),
             ("В PDF", "Сканировать одну или несколько страниц сразу в PDF", self.scan_to_pdf),
+            ("Изображения", "Сканировать несколько страниц и сохранить их отдельными изображениями", self.scan_to_images),
             ("OCR", "Распознать текст на добавленных страницах", self.start_ocr),
             ("Макет", "Распознать сложную структуру документа", self.start_layout_parser),
         ]
@@ -268,6 +269,7 @@ class MainWindow(QMainWindow):
             ("Настройки сканера…", self.open_scanner_settings),
             ("Сканировать одну страницу", self.scan_page),
             ("Сканировать многостраничный документ в PDF…", self.scan_to_pdf),
+            ("Сканировать многостраничный документ в изображения…", self.scan_to_images),
         ]:
             action = QAction(title, self)
             action.triggered.connect(callback)
@@ -414,6 +416,96 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Не удалось создать PDF", str(exc))
 
+    def scan_to_images(self):
+        """Scan one or more pages and save each page as a separate image file."""
+        filters = "PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp)"
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Сканировать документ в изображения",
+            str(Path.home() / "ScanStudio.png"),
+            filters,
+            "PNG (*.png)",
+        )
+        if not path:
+            return
+
+        destination = Path(path)
+        formats = {
+            ".png": ("PNG", ".png"),
+            ".jpg": ("JPEG", ".jpg"),
+            ".jpeg": ("JPEG", ".jpg"),
+            ".webp": ("WEBP", ".webp"),
+        }
+        selected_extension = (
+            ".jpg" if selected_filter.startswith("JPEG")
+            else ".webp" if selected_filter.startswith("WebP")
+            else ".png"
+        )
+        image_format, extension = formats.get(
+            destination.suffix.lower(),
+            formats[selected_extension],
+        )
+        destination = destination.with_suffix(extension)
+
+        self._save_editor_to_page()
+        scanned_pages: list[ScanPage] = []
+        self.status_label.setText("Ожидание сканера…")
+
+        while True:
+            try:
+                image_path = capture_from_scanner(self.scanner_settings)
+                batch = load_pages([image_path])
+                for page in batch:
+                    page.dpi_x = page.dpi_y = self.scanner_settings.resolution
+                scanned_pages.extend(batch)
+                self.pages.extend(batch)
+                self.current_index = len(self.pages) - 1
+                self._refresh_list(save_editor=False)
+                self.status_label.setText(
+                    f"Отсканировано страниц: {len(scanned_pages)}"
+                )
+            except Exception as exc:
+                if not scanned_pages:
+                    QMessageBox.warning(self, "Сканирование в изображения", str(exc))
+                    return
+                answer = QMessageBox.question(
+                    self,
+                    "Сканирование остановлено",
+                    "Следующую страницу получить не удалось.\\n"
+                    "Сохранить уже отсканированные страницы в изображения?\\n\\n"
+                    + str(exc),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if answer == QMessageBox.StandardButton.No:
+                    return
+                break
+
+            answer = QMessageBox.question(
+                self,
+                "Следующая страница",
+                f"Страница {len(scanned_pages)} отсканирована.\\n"
+                "Подготовьте следующую страницу и нажмите «Да».\\n"
+                "Нажмите «Нет», чтобы сохранить изображения.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                break
+
+        try:
+            folder = save_raster_pages(scanned_pages, destination, image_format)
+            self.status_label.setText(
+                f"Изображения сохранены: {len(scanned_pages)} · {folder.name}"
+            )
+            QMessageBox.information(
+                self,
+                "Сканирование завершено",
+                f"Сохранено изображений: {len(scanned_pages)}\\n\\nПапка: {folder}",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Не удалось сохранить изображения", str(exc))
+
     def show_page(self, row: int):
         if row < 0 or row >= len(self.pages):
             return
@@ -542,7 +634,7 @@ class MainWindow(QMainWindow):
         self._save_editor_to_page()
         suffix = self.format_combo.currentData()
         label = self.format_combo.currentText()
-        file_suffix = ".pdf" if suffix == ".pdfa" else suffix
+        file_suffix = ".pdf" if suffix == ".pdfa" else ".png" if suffix == "scroll_png" else suffix
         name = f"scan-studio{file_suffix}"
         path, _ = QFileDialog.getSaveFileName(
             self, "Сохранить документ", name, f"{label} (*{file_suffix});;Все файлы (*)"
@@ -559,7 +651,7 @@ class MainWindow(QMainWindow):
                 languages=self.language_combo.currentText().strip() or "eng",
                 format_override=suffix,
             )
-            if destination.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
                 QMessageBox.information(self, "Экспорт завершён", f"Страницы сохранены в:\n{result}")
             else:
                 QMessageBox.information(self, "Экспорт завершён", f"Файл создан:\n{result}")
@@ -571,7 +663,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "О Scan Studio",
-            "<h2>Scan Studio 0.2.0</h2>"
+            "<h2>Scan Studio 0.3.0</h2>"
             "<p>Локальное сканирование, OCR и экспорт документов.</p>"
             "<p>Движки: Tesseract, PaddleOCR; расширенный разбор: PaddleOCR-VL; "
             "PDF/A: OCRmyPDF.</p>"
