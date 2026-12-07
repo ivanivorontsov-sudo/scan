@@ -89,3 +89,9 @@ def configure_bundled_ghostscript() -> bool:
         except OSError:
             pass
     return True
+
+
+def resource_path(relative_path: str) -> Path:
+    """Locate a read-only resource in source mode or a PyInstaller bundle."""
+    bundle_root = Path(getattr(sys, "_MEIPASS", application_root()))
+    return bundle_root / relative_path
