@@ -89,6 +89,20 @@ def _set_com_property(properties, property_id: int, value: int) -> bool:
     return False
 
 
+def _save_wia_image(image, target: Path) -> Path:
+    """Save a WIA ImageFile to a path that does not already exist."""
+    target.unlink(missing_ok=True)
+    try:
+        image.SaveFile(str(target))
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    if not target.is_file() or target.stat().st_size == 0:
+        target.unlink(missing_ok=True)
+        raise RuntimeError("WIA завершил сканирование, но не создал файл изображения.")
+    return target
+
+
 def _find_wia_item(device, source: str):
     items = device.Items
     fallback = items.Item(1)
@@ -152,14 +166,8 @@ def _capture_wia(settings: ScannerSettings, target: Path) -> Path:
         _set_com_property(properties, WIA_IPS_XRES, settings.resolution)
         _set_com_property(properties, WIA_IPS_YRES, settings.resolution)
 
-        # WIA ImageFile.SaveFile refuses to overwrite even an empty mkstemp file.
-        target.unlink(missing_ok=True)
         image = item.Transfer(WIA_FORMAT_PNG)
-        image.SaveFile(str(target))
-        if not target.is_file() or target.stat().st_size == 0:
-            target.unlink(missing_ok=True)
-            raise RuntimeError("Сканер не создал файл изображения.")
-        return target
+        return _save_wia_image(image, target)
     except Exception:
         target.unlink(missing_ok=True)
         raise
