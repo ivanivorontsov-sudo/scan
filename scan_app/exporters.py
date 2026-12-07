@@ -134,8 +134,8 @@ def save_searchable_pdf(pages: list[ScanPage], output: str | Path, include_ocr: 
     output.parent.mkdir(parents=True, exist_ok=True)
     document = canvas.Canvas(str(output), pageCompression=1)
     for page in pages:
-        page_width = page.width * 72.0 / 300.0
-        page_height = page.height * 72.0 / 300.0
+        page_width = page.width * 72.0 / max(1, page.dpi_x)
+        page_height = page.height * 72.0 / max(1, page.dpi_y)
         document.setPageSize((page_width, page_height))
         document.drawImage(
             ImageReader(page.image.convert("RGB")),
