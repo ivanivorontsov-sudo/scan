@@ -557,7 +557,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "О Scan Studio",
-            "<h2>Scan Studio 0.1.0</h2>"
+            "<h2>Scan Studio 0.2.0</h2>"
             "<p>Локальное сканирование, OCR и экспорт документов.</p>"
             "<p>Движки: Tesseract, PaddleOCR; расширенный разбор: PaddleOCR-VL; "
             "PDF/A: OCRmyPDF.</p>"
