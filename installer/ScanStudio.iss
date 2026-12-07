@@ -1,5 +1,5 @@
 #define AppName "Scan Studio"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppPublisher "Ivan Vorontsov"
 #define AppExeName "Scan Studio.exe"
 
