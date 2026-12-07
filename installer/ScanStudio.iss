@@ -18,7 +18,7 @@ OutputBaseFilename=ScanStudio-Setup-{#AppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\\resources\\scanstudio.ico
+SetupIconFile=..\resources\scanstudio.ico
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
@@ -39,6 +39,7 @@ Source: "..\vendor\tesseract\*"; DestDir: "{app}\tesseract"; Flags: ignoreversio
 Source: "..\vendor\ghostscript\*"; DestDir: "{app}\ghostscript"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\vendor\paddlex_cache\*"; DestDir: "{app}\paddlex_cache"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\resources\scanstudio.svg"; DestDir: "{app}\resources"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
