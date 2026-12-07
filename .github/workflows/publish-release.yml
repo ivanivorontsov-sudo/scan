@@ -1,0 +1,61 @@
+name: Publish Scan Studio Release
+
+on:
+  workflow_run:
+    workflows: ["Build Scan Studio Windows Installer"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the installer from the successful Windows CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: ScanStudio-Windows-Setup
+          path: release
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify installer asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release/ScanStudio-Setup-0.1.0.exe
+          file release/ScanStudio-Setup-0.1.0.exe
+          sha256sum release/ScanStudio-Setup-0.1.0.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          name: Scan Studio v0.1.0
+          make_latest: true
+          draft: false
+          prerelease: false
+          overwrite_files: true
+          generate_release_notes: true
+          body: |
+            ## Scan Studio v0.1.0
+
+            First Windows installer release.
+
+            The installer includes the desktop application, its Python runtime dependencies,
+            Tesseract OCR with Russian and English language data, PaddleOCR with preloaded
+            Russian and English models, OCRmyPDF and Ghostscript for PDF/A export.
+
+            PaddleOCR-VL's large document-layout model is downloaded on first use of
+            the advanced layout analysis feature.
+
+            Documents are processed locally; the application does not upload user documents
+            to a cloud OCR service.
+
+            See the repository README for installation notes and third-party notices.
+          files: release/ScanStudio-Setup-0.1.0.exe
