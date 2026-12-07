@@ -160,7 +160,8 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(QLabel("Экспорт: "))
         self.format_combo = QComboBox()
         for label, suffix in FORMATS:
-            self.format_combo.addItem(f"{label} ({suffix})", suffix)
+            display_suffix = ".png" if suffix == "scroll_png" else suffix
+            self.format_combo.addItem(f"{label} ({display_suffix})", suffix)
         self.format_combo.setMinimumWidth(190)
         toolbar.addWidget(self.format_combo)
         export_button = QPushButton("Сохранить")
@@ -471,8 +472,8 @@ class MainWindow(QMainWindow):
                 answer = QMessageBox.question(
                     self,
                     "Сканирование остановлено",
-                    "Следующую страницу получить не удалось.\\n"
-                    "Сохранить уже отсканированные страницы в изображения?\\n\\n"
+                    "Следующую страницу получить не удалось.\n"
+                    "Сохранить уже отсканированные страницы в изображения?\n\n"
                     + str(exc),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.Yes,
@@ -484,8 +485,8 @@ class MainWindow(QMainWindow):
             answer = QMessageBox.question(
                 self,
                 "Следующая страница",
-                f"Страница {len(scanned_pages)} отсканирована.\\n"
-                "Подготовьте следующую страницу и нажмите «Да».\\n"
+                f"Страница {len(scanned_pages)} отсканирована.\n"
+                "Подготовьте следующую страницу и нажмите «Да».\n"
                 "Нажмите «Нет», чтобы сохранить изображения.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
@@ -501,7 +502,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Сканирование завершено",
-                f"Сохранено изображений: {len(scanned_pages)}\\n\\nПапка: {folder}",
+                f"Сохранено изображений: {len(scanned_pages)}\n\nПапка: {folder}",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Не удалось сохранить изображения", str(exc))
