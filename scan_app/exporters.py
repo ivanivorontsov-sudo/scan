@@ -82,6 +82,50 @@ def _draw_invisible_word(canvas, word: OCRWord, page: ScanPage, page_width: floa
     canvas.drawText(text)
 
 
+def save_scanned_pdf(
+    pages: list[ScanPage],
+    output: str | Path,
+    dpi: int = 300,
+) -> Path:
+    """Create a visible image-only PDF from one or more scanned pages.
+
+    The page image is always painted as the page background. This is intended
+    for the direct "Scan to PDF" workflow and does not depend on OCR having run.
+    """
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    if not pages:
+        raise ValueError("Нет отсканированных страниц для создания PDF.")
+
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    safe_dpi = max(75, min(int(dpi), 1200))
+    pdf = canvas.Canvas(str(output), pageCompression=1)
+    pdf.setTitle("Scan Studio — отсканированный документ")
+    pdf.setAuthor("Scan Studio")
+
+    for page in pages:
+        width = page.width * 72.0 / safe_dpi
+        height = page.height * 72.0 / safe_dpi
+        pdf.setPageSize((width, height))
+        pdf.drawImage(
+            ImageReader(page.image.convert("RGB")),
+            0, 0,
+            width=width,
+            height=height,
+            preserveAspectRatio=False,
+            mask="auto",
+        )
+        pdf.showPage()
+
+    pdf.save()
+    if not output.is_file() or output.stat().st_size < 100:
+        output.unlink(missing_ok=True)
+        raise RuntimeError("Не удалось создать PDF со сканированными страницами.")
+    return output
+
+
 def save_searchable_pdf(pages: list[ScanPage], output: str | Path, include_ocr: bool = True):
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen import canvas
