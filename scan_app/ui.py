@@ -126,15 +126,15 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
         actions = [
-            ("Добавить файлы", self.open_files),
-            ("Настройки сканера", self.open_scanner_settings),
-            ("Сканировать", self.scan_page),
-            ("Сканировать в PDF", self.scan_to_pdf),
-            ("Распознать всё", self.start_ocr),
-            ("Умный разбор макета", self.start_layout_parser),
+            ("Добавить файлы", "Открыть изображения и PDF", self.open_files),
+            ("Сканировать", "Получить одну страницу со сканера", self.scan_page),
+            ("PDF", "Сканировать одну или несколько страниц сразу в PDF", self.scan_to_pdf),
+            ("OCR", "Распознать текст на добавленных страницах", self.start_ocr),
+            ("Макет", "Распознать сложную структуру документа", self.start_layout_parser),
         ]
-        for label, callback in actions:
+        for label, tooltip, callback in actions:
             button = QPushButton(label)
+            button.setToolTip(tooltip)
             button.clicked.connect(callback)
             toolbar.addWidget(button)
 
@@ -262,6 +262,16 @@ class MainWindow(QMainWindow):
             action = QAction(title, self)
             action.triggered.connect(callback)
             menu.addAction(action)
+
+        scan_menu = self.menuBar().addMenu("Сканирование")
+        for title, callback in [
+            ("Настройки сканера…", self.open_scanner_settings),
+            ("Сканировать одну страницу", self.scan_page),
+            ("Сканировать многостраничный документ в PDF…", self.scan_to_pdf),
+        ]:
+            action = QAction(title, self)
+            action.triggered.connect(callback)
+            scan_menu.addAction(action)
 
         help_menu = self.menuBar().addMenu("Справка")
         about = QAction("О программе", self)
