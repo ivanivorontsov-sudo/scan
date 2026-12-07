@@ -109,11 +109,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:PADDLE_PDX_CACHE_HOME | Out-Null
           python scripts\preload_ocr_models.py
 
+      - name: Generate the original Scan Studio application icon
+        run: python scripts/generate_icon.py
+
       - name: Build self-contained application folder
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m PyInstaller --clean --noconfirm --onedir --windowed --name "Scan Studio" --collect-all PySide6 --collect-all cv2 --collect-all pypdfium2 --collect-all pytesseract --collect-all paddle --collect-all paddleocr --collect-all paddlex --collect-all ocrmypdf --collect-all pikepdf --hidden-import win32com.client --hidden-import pythoncom --hidden-import pywintypes main.py
+          python -m PyInstaller --clean --noconfirm --onedir --windowed --name "Scan Studio" --collect-all PySide6 --collect-all cv2 --collect-all pypdfium2 --collect-all pytesseract --collect-all paddle --collect-all paddleocr --collect-all paddlex --collect-all ocrmypdf --collect-all pikepdf --icon resources/scanstudio.ico --add-data "resources;resources" --hidden-import win32com.client --hidden-import pythoncom --hidden-import pywintypes main.py
 
           if (-not (Test-Path "dist\Scan Studio\Scan Studio.exe")) {
             throw "PyInstaller did not create Scan Studio.exe"
