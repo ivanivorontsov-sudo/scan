@@ -177,6 +177,7 @@ def _capture_wia(settings: ScannerSettings, target: Path) -> Path:
             image = item.Transfer(WIA_FORMAT_PNG)
             return _save_wia_image(image, target)
         except Exception as png_error:
+            target.unlink(missing_ok=True)
             bmp_target = target.with_suffix(".bmp")
             try:
                 image = item.Transfer(WIA_FORMAT_BMP)
