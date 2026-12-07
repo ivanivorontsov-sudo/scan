@@ -7,6 +7,25 @@ import tempfile
 from pathlib import Path
 
 
+def _save_wia_image(image, target: Path) -> Path:
+    """Save a WIA image to a path that does not already exist.
+
+    WIA ImageFile.SaveFile raises an 'file already exists' COM error if the
+    destination exists, even when it is an empty placeholder from mkstemp().
+    """
+    target.unlink(missing_ok=True)
+    try:
+        image.SaveFile(str(target))
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+
+    if not target.is_file() or target.stat().st_size == 0:
+        target.unlink(missing_ok=True)
+        raise RuntimeError("WIA завершил сканирование, но не создал файл изображения.")
+    return target
+
+
 def capture_from_scanner(resolution: int = 300) -> Path:
     """Acquire one page using Windows WIA or the SANE scanimage utility."""
     output_dir = Path.home() / "ScanStudio" / "Scans"
@@ -33,8 +52,7 @@ def capture_from_scanner(resolution: int = 300) -> Path:
             )
             if image is None:
                 raise RuntimeError("Сканирование отменено.")
-            image.SaveFile(str(target))
-            return target
+            return _save_wia_image(image, target)
         except Exception:
             target.unlink(missing_ok=True)
             raise
