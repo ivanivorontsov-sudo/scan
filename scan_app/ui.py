@@ -3,25 +3,43 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PIL import Image
-from PySide6.QtCore import Qt, QThread, Signal, QSettings
-from PySide6.QtGui import QAction, QIcon, QImage, QPixmap
+from PySide6.QtCore import QSettings, Qt, QThread, Signal
+from PySide6.QtGui import QAction, QIcon, QImage, QKeySequence, QPixmap, QUndoCommand, QUndoStack
 from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QDialog,
-    QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QScrollArea, QSplitter, QStatusBar, QTabWidget, QToolBar,
-    QVBoxLayout, QWidget,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSplitter,
+    QStatusBar,
+    QTabWidget,
+    QToolBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .advanced import run_paddle_document_parser
+from .autocrop import PageState, autocrop_page, page_state, restore_page_state
 from .document import load_pages
 from .engines import recognize
 from .exporters import FORMATS, export_document, save_raster_pages, save_scanned_pdf
 from .models import ScanPage, group_words_into_lines, page_text
+from .runtime import resource_path
 from .scanner import ScannerSettings, capture_from_scanner
 from .scanner_dialog import ScannerSettingsDialog
-from .runtime import resource_path
 
 
 class OCRWorker(QThread):
@@ -72,6 +90,29 @@ class LayoutWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class PageStateCommand(QUndoCommand):
+    def __init__(self, window: MainWindow, title: str, changes: list[tuple[ScanPage, PageState, PageState]]):
+        super().__init__(title)
+        self.window = window
+        self.changes = changes
+        self._first_redo = True
+
+    def _apply(self, use_after: bool):
+        self.window._save_editor_to_page()
+        for page, before, after in self.changes:
+            restore_page_state(page, after if use_after else before)
+        self.window._page_states_changed()
+
+    def redo(self):
+        if self._first_redo:
+            self._first_redo = False
+            return
+        self._apply(True)
+
+    def undo(self):
+        self._apply(False)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -87,6 +128,7 @@ class MainWindow(QMainWindow):
         self.ocr_worker: OCRWorker | None = None
         self.layout_worker: LayoutWorker | None = None
         self._changing_editor = False
+        self.undo_stack = QUndoStack(self)
 
         self._build_ui()
         self._build_menu()
@@ -188,6 +230,30 @@ class MainWindow(QMainWindow):
         self.page_list = QListWidget()
         self.page_list.currentRowChanged.connect(self.show_page)
         left_layout.addWidget(self.page_list, 1)
+        crop_row = QHBoxLayout()
+        self.crop_button = QToolButton()
+        self.crop_button.setText("Обрезать края")
+        self.crop_button.setToolTip(
+            "Автоматически убрать пустые поля и рамку сканера на текущей странице. "
+            "Стрелка — обрезать все страницы."
+        )
+        self.crop_button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.crop_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.crop_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.crop_button.clicked.connect(self.autocrop_current_page)
+        crop_menu = QMenu(self.crop_button)
+        crop_menu.addAction("Текущая страница", self.autocrop_current_page)
+        crop_menu.addAction("Все страницы", self.autocrop_all_pages)
+        crop_menu.addAction("Вернуть исходные края страницы", self.restore_current_edges)
+        self.crop_button.setMenu(crop_menu)
+        crop_row.addWidget(self.crop_button, 1)
+        self.undo_button = QPushButton("Отменить")
+        self.undo_button.setToolTip("Отменить последнюю обрезку (Ctrl+Z)")
+        self.undo_button.clicked.connect(self.undo_stack.undo)
+        self.undo_button.setEnabled(False)
+        self.undo_stack.canUndoChanged.connect(self.undo_button.setEnabled)
+        crop_row.addWidget(self.undo_button)
+        left_layout.addLayout(crop_row)
         clear_button = QPushButton("Очистить проект")
         clear_button.clicked.connect(self.clear_pages)
         left_layout.addWidget(clear_button)
@@ -237,6 +303,9 @@ class MainWindow(QMainWindow):
             QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid #dce4ed; spacing: 7px; padding: 8px; }
             QPushButton { background: #ffffff; border: 1px solid #d4deea; border-radius: 8px; padding: 8px 12px; }
             QPushButton:hover { background: #edf3fa; border-color: #9eb3c9; }
+            QToolButton { background: #ffffff; border: 1px solid #d4deea; border-radius: 8px; padding: 8px 12px; padding-right: 22px; }
+            QToolButton:hover { background: #edf3fa; border-color: #9eb3c9; }
+            QPushButton:disabled { color: #9aa7b6; }
             QPushButton#primaryButton { background: #174a78; color: white; border-color: #174a78; font-weight: 600; }
             QPushButton#primaryButton:hover { background: #236596; }
             QComboBox { background: white; border: 1px solid #d4deea; border-radius: 7px; padding: 6px; }
@@ -264,6 +333,25 @@ class MainWindow(QMainWindow):
             action = QAction(title, self)
             action.triggered.connect(callback)
             menu.addAction(action)
+
+        edit_menu = self.menuBar().addMenu("Правка")
+        self.undo_action = self.undo_stack.createUndoAction(self, "Отменить")
+        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        edit_menu.addAction(self.undo_action)
+        self.redo_action = self.undo_stack.createRedoAction(self, "Повторить")
+        self.redo_action.setShortcuts([QKeySequence.StandardKey.Redo, QKeySequence("Ctrl+Y")])
+        edit_menu.addAction(self.redo_action)
+        edit_menu.addSeparator()
+        self.autocrop_action = QAction("Автообрезка краёв — текущая страница", self)
+        self.autocrop_action.setShortcut(QKeySequence("Ctrl+Shift+K"))
+        self.autocrop_action.triggered.connect(self.autocrop_current_page)
+        edit_menu.addAction(self.autocrop_action)
+        self.autocrop_all_action = QAction("Автообрезка краёв — все страницы", self)
+        self.autocrop_all_action.triggered.connect(self.autocrop_all_pages)
+        edit_menu.addAction(self.autocrop_all_action)
+        self.restore_edges_action = QAction("Вернуть исходные края текущей страницы", self)
+        self.restore_edges_action.triggered.connect(self.restore_current_edges)
+        edit_menu.addAction(self.restore_edges_action)
 
         scan_menu = self.menuBar().addMenu("Сканирование")
         for title, callback in [
@@ -547,6 +635,92 @@ class MainWindow(QMainWindow):
         if not self._changing_editor:
             self._save_editor_to_page()
 
+    def _page_states_changed(self):
+        if 0 <= self.current_index < len(self.pages):
+            row = self.current_index
+            self.current_index = -1
+            self.show_page(row)
+
+    def _ocr_busy(self) -> bool:
+        if self.ocr_worker and self.ocr_worker.isRunning():
+            QMessageBox.information(self, "Автообрезка", "Дождитесь окончания распознавания.")
+            return True
+        return False
+
+    def _autocrop(self, pages: list[ScanPage], title: str):
+        self._save_editor_to_page()
+        changes = []
+        skipped = []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for page in pages:
+                before = page_state(page)
+                detection = autocrop_page(page)
+                if detection.found:
+                    changes.append((page, before, page_state(page)))
+                else:
+                    skipped.append((page, detection.reason))
+        finally:
+            QApplication.restoreOverrideCursor()
+        if changes:
+            self.undo_stack.push(PageStateCommand(self, title, changes))
+            self._page_states_changed()
+        return changes, skipped
+
+    def autocrop_current_page(self):
+        if not (0 <= self.current_index < len(self.pages)):
+            QMessageBox.information(self, "Автообрезка", "Сначала добавьте или отсканируйте страницу.")
+            return
+        if self._ocr_busy():
+            return
+        changes, skipped = self._autocrop([self.pages[self.current_index]], "Автообрезка краёв")
+        if changes:
+            self.status_label.setText("Края обрезаны. Отменить: Ctrl+Z или кнопка «Отменить».")
+        else:
+            reason = skipped[0][1] if skipped else ""
+            self.status_label.setText("Страница не изменена")
+            QMessageBox.information(self, "Автообрезка", f"{reason}\n\nСтраница оставлена без изменений.")
+
+    def autocrop_all_pages(self):
+        if not self.pages:
+            QMessageBox.information(self, "Автообрезка", "Сначала добавьте или отсканируйте страницы.")
+            return
+        if self._ocr_busy():
+            return
+        changes, skipped = self._autocrop(list(self.pages), "Автообрезка краёв всех страниц")
+        message = f"Обрезано страниц: {len(changes)} из {len(self.pages)}."
+        if skipped:
+            numbers = [str(self.pages.index(page) + 1) for page, _ in skipped if page in self.pages]
+            message += (
+                f"\nБез изменений: {len(skipped)} (стр. {', '.join(numbers)}) — "
+                "лишних полей нет или края не удалось определить надёжно."
+            )
+        if changes:
+            message += "\n\nОтменить обрезку всех страниц сразу: Ctrl+Z или кнопка «Отменить»."
+        self.status_label.setText(f"Автообрезка: {len(changes)} из {len(self.pages)}")
+        QMessageBox.information(self, "Автообрезка", message)
+
+    def restore_current_edges(self):
+        if not (0 <= self.current_index < len(self.pages)):
+            return
+        page = self.pages[self.current_index]
+        original = None
+        for index in range(self.undo_stack.index()):
+            command = self.undo_stack.command(index)
+            if isinstance(command, PageStateCommand):
+                original = next((before for changed, before, _ in command.changes if changed is page), original)
+                if original is not None:
+                    break
+        if original is None or original.image is page.image:
+            QMessageBox.information(self, "Исходные края", "Эта страница не обрезалась.")
+            return
+        self._save_editor_to_page()
+        before = page_state(page)
+        restore_page_state(page, original)
+        self.undo_stack.push(PageStateCommand(self, "Возврат исходных краёв", [(page, before, page_state(page))]))
+        self._page_states_changed()
+        self.status_label.setText("Исходные края страницы восстановлены")
+
     def remove_current_page(self):
         row = self.page_list.currentRow()
         if row < 0 or row >= len(self.pages):
@@ -562,6 +736,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(self, "Очистить проект", "Удалить все добавленные страницы?")
         if answer == QMessageBox.StandardButton.Yes:
             self.pages.clear()
+            self.undo_stack.clear()
             self.current_index = -1
             self._refresh_list(save_editor=False)
             self.status_label.setText("Проект очищен")
@@ -664,7 +839,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "О Scan Studio",
-            "<h2>Scan Studio 0.3.0</h2>"
+            "<h2>Scan Studio 0.4.0</h2>"
             "<p>Локальное сканирование, OCR и экспорт документов.</p>"
             "<p>Движки: Tesseract, PaddleOCR; расширенный разбор: PaddleOCR-VL; "
             "PDF/A: OCRmyPDF.</p>"

@@ -15,6 +15,7 @@ Core Python packages:
 - Tesseract rus/eng traineddata — Apache-2.0:
   https://github.com/tesseract-ocr/tessdata_fast
 - OpenCV — Apache-2.0: https://github.com/opencv/opencv
+- NumPy — BSD-3-Clause: https://github.com/numpy/numpy
 - ReportLab — BSD license: https://www.reportlab.com/
 - python-docx — MIT: https://github.com/python-openxml/python-docx
 - openpyxl — MIT: https://foss.heptapod.net/openpyxl/openpyxl
